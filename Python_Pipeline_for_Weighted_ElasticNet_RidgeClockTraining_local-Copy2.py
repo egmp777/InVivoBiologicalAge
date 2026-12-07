@@ -748,6 +748,9 @@ from sklearn.pipeline import make_pipeline
 # print(f"Extended Model Weighted RMSE: {weighted_rmse(y_test, y_pred_test, w_test):.4f} years")
 
 
+# <editor-fold desc="NOVEMBER 10 2026">
+#################################### GOOGLE AI FIRST CODE SUGGESTION FOR FEATURE ENGINEERING ##############################
+# </editor-fold>
 #################################### OCTOBER 23 2026  R²:   0.2004 ########################################################
 #################################### OCTOBER 26 2026 NOTA: ES POSIBLE QUE EL 26.16 LO HAYA CONFUNDIDO AL LEER EL R²:
 #################################### ... EL Weighted RMSE: 16.1611 years ##################################################
@@ -756,7 +759,7 @@ from sklearn.pipeline import make_pipeline
 #################################### Engineered Model Weighted RMSE: 16.1611 years
 #################################### Engineered Model Weighted MAE:  13.4851 years
 
-# # import numpy as np
+# import numpy as np
 # import pandas as pd
 # from sklearn.model_selection import train_test_split
 #
@@ -848,7 +851,7 @@ from sklearn.pipeline import make_pipeline
 # exit(0)
 
 
-########################################   GOT R2 26.01 !!!!!  OCTOBER 23 2026 MORE SEARCHING FOR THE 0.26 R2    ###########################
+####################################### REPLICATED THE CODE WE DID NOT INCLUDE IN THE GEMINI SUGGESTION   GOT R2 0.2601 !!!!!  OCTOBER 23 2026 MORE SEARCHING FOR THE 0.26 R2    ###########################
 # import numpy as np
 # import pandas as pd
 # from sklearn.impute import SimpleImputer
@@ -1050,3 +1053,136 @@ from sklearn.pipeline import make_pipeline
 # exit(0)
 
 ##################################################################################################################################
+
+########################################################### DEC 4 2026 - REPLICATING THE gb_clock_pipeline SUGGESTED BY AI #######
+from sklearn.model_selection import train_test_split
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import GradientBoostingRegressor
+from sklearn.pipeline import Pipeline
+
+def engineer_nhanes_comprehensive_clock(df):
+    """
+    Ingests lab metrics, body measures, and automated oscillometric vitals
+    from the NHANES 2021-2023 cycle to engineer an enhanced feature space.
+    """
+    df_eng = df.copy()
+
+    # 1. Handle Blood Pressure (Averaging the 2021-2023 BPXO readings)
+    sys_cols = ['BPXOSY1', 'BPXOSY2', 'BPXOSY3']
+    dia_cols = ['BPXODI1', 'BPXODI2', 'BPXODI3']
+
+    df_eng['MEAN_SYS'] = df_eng[sys_cols].mean(axis=1)
+    df_eng['MEAN_DIA'] = df_eng[dia_cols].mean(axis=1)
+
+    # Derive Mean Arterial Pressure (MAP)
+    df_eng['MAP'] = df_eng['MEAN_DIA'] + (1.0 / 3.0) * (df_eng['MEAN_SYS'] - df_eng['MEAN_DIA'])
+
+    # Pulse Pressure (Stiffness Indicator)
+    df_eng['PULSE_PRESSURE'] = df_eng['MEAN_SYS'] - df_eng['MEAN_DIA']
+
+    # 2. Original Metabolic Panel Enhancements
+    df_eng['LBXCRP_safe'] = df_eng['LBXHSCRP'].clip(lower=1e-3)
+    df_eng['HOMA_IR'] = (df_eng['LBXGLU'] * df_eng['LBXIN']) / 405.0
+    df_eng['LOG_CRP'] = np.log(df_eng['LBXCRP_safe'])
+    df_eng['GLU_A1C_RATIO'] = df_eng['LBXGLU'] / (df_eng['LBXGH'] + 1e-3)
+
+    # 3. Cross-System Synergy Interactions (Metabolic x Adiposity x Vascular)
+    df_eng['BMI_X_WAIST'] = df_eng['BMXBMI'] * df_eng['BMXWAIST']
+    df_eng['BMI_X_HOMA'] = df_eng['BMXBMI'] * df_eng['HOMA_IR']
+    df_eng['MAP_X_HOMA'] = df_eng['MAP'] * df_eng['HOMA_IR']
+    df_eng['MAP_X_LOGCRP'] = df_eng['MAP'] * df_eng['LOG_CRP']
+
+    return df_eng
+
+df_merged = df_merged.dropna().copy()
+
+enhanced_dataset = engineer_nhanes_comprehensive_clock(df_merged)
+def add_vo2_proxy(df):
+    df_eng = df.copy()
+
+    # Map gender safely (Algorithm uses Male = 1, Female = 0)
+    gender_binary = (df_eng['RIAGENDR'] == 1).astype(int)
+    # Simple categorical scaling for Physical Activity Index (0 to 3 scale)
+    pa_index = pd.cut(df_eng['PAD800'], bins=[-1, 1, 31, 120], labels=[0, 1, 2]).astype(float).fillna(0)
+    # Calculate physiological proxy
+    df_eng['EST_VO2_MAX'] = (
+        56.363 +
+        (15.809 * gender_binary) -
+        (0.431 * df_eng['RIDAGEYR']) -
+        (0.396 * df_eng['BMXBMI']) -
+        (0.103 * df_eng['BPXOPLS1']) +
+        (2.731 * pa_index)
+    )
+
+    return df_eng
+
+processed_df = add_vo2_proxy(enhanced_dataset)
+
+xgb_features = ['LBXGLU', 'LBXIN', 'LBXHSCRP', 'LBXGH', 'BMXBMI', 'BPXOPLS1', 'EST_VO2_MAX']
+X = processed_df[xgb_features]
+y = processed_df['RIDAGEYR']
+weights = processed_df['WTSAF2YR']
+#print(processed_df[processed_df.isna().any(axis=1)])
+
+
+
+# 4. Train/Test Alignment
+X_train, X_test, y_train, y_test, w_train, w_test = train_test_split(
+    X, y, weights, test_size=0.3, random_state=42
+)
+
+
+
+
+
+# 3. Assemble the Preprocessing Transformers
+preprocessor = ColumnTransformer(
+    transformers=[
+        ('num', Pipeline([
+            ('imputer', SimpleImputer(strategy='median')), # Fills clinical missingness
+            ('scaler', StandardScaler())                  # Normalizes numeric scales
+        ]), xgb_features)
+    ],
+    remainder='drop'
+)
+
+
+# 4. Define the Unified GradientBoosting Pipeline
+gb_clock_pipeline = Pipeline([
+    ('preprocessor', preprocessor),
+    ('regressor', GradientBoostingRegressor(
+        n_estimators=100,      # Number of sequential boosting trees
+        learning_rate=0.05,    # Step size shrinkage to prevent overfitting
+        max_depth=4,           # Limits individual tree complexity
+        subsample=0.8,         # Stochastic boosting (fraction of samples to use per tree)
+        random_state=42
+    ))
+])
+
+
+
+# 5. Fit the model using scaled NHANES survey weights passed into the regressor step
+scaled_train_weights = w_train / w_train.mean()
+gb_clock_pipeline.fit(
+    X_train,
+    y_train,
+    regressor__sample_weight=scaled_train_weights # Injects complex survey design weighting
+)
+
+# 6. Generate Predictions on the Holdout Set
+y_pred_test = gb_clock_pipeline.predict(X_test)
+
+# 7. Evaluate the New Pipeline using Weighted Metrics
+def weighted_r2_score(y_true, y_pred, w):
+    w_mean = np.average(y_true, weights=w)
+    ss_res = np.sum(w * (y_true - y_pred) ** 2)
+    ss_tot = np.sum(w * (y_true - w_mean) ** 2)
+    return 1 - (ss_res / ss_tot)
+
+def weighted_rmse(y_true, y_pred, w):
+    return np.sqrt(np.sum(w * (y_true - y_pred) ** 2) / np.sum(w))
+
+print(f"GradientBoosting Weighted R²:   {weighted_r2_score(y_test, y_pred_test, w_test):.4f}")
+print(f"GradientBoosting Weighted RMSE: {weighted_rmse(y_test, y_pred_test, w_test):.4f} years")

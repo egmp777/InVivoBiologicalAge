@@ -223,7 +223,8 @@ def engineer_nhanes_features(df):
     df_eng['INSU_X_CRP'] = df_eng['LBXIN'] * df_eng['LOG_CRP']
 
     # 2. Physical Exam Transformations (MAP Calculation: Diastolic + 1/3 Pulse Pressure)
-    df_eng['MAP'] = df_eng['BPXDI1'] + (1.0 / 3.0) * (df_eng['BPXSY1'] - df_eng['BPXDI1'])
+    df_eng['MAP'] = df_eng['BPXDI1'] + (1.0 / 3.0) * (df_eng['BPXSY1'] - df_eng['BPXDI1']) ## THIS LINE FIRES AN ERROR
+                                                                                            ## AS BPXSY1 AND BXPDI1 ARE NOT IN NHANES 2021 -2023
     df_eng['BMI_X_WAIST'] = df_eng['BMXBMI'] * df_eng['BMXWAIST']
     df_eng['BMI_X_HOMA'] = df_eng['BMXBMI'] * df_eng['HOMA_IR']
 
@@ -443,7 +444,6 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import GradientBoostingRegressor
 from sklearn.pipeline import Pipeline
-
 
 xgb_features = ['LBXGLU', 'LBXIN', 'LBXHSCRP', 'LBXGH', 'BMXBMI', 'BPXOPLS1', 'EST_VO2_MAX']
 X = processed_df[xgb_features]
